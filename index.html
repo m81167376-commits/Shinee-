@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>SHINE Runner</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap');
+  *{margin:0;padding:0;box-sizing:border-box;user-select:none;-webkit-user-select:none}
+  body{background:#161618;display:flex;justify-content:center;align-items:center;height:100vh;overflow:hidden;font-family:'Press Start 2P',monospace}
+  #game-container{width:100%;max-width:960px;aspect-ratio:16/9;position:relative;background:#1b1b1d}
+  canvas{width:100%;height:100%;display:block;image-rendering:pixelated;touch-action:manipulation}
+</style>
+</head>
+<body>
+<div id="game-container"><canvas id="gameCanvas" width="960" height="540"></canvas></div>
+<script>
+const canvas=document.getElementById('gameCanvas'),ctx=canvas.getContext('2d');
+const GROUND_Y=385;
+let gameSpeed=6.5,score=0,highScore=localStorage.getItem('shineHighScore')||0,frameCount=0,isGameOver=false,isStarted=false;
+let cleanPlayerSprite=null;
+const rawImg=new Image();rawImg.src="shine_sprite.png";
+rawImg.onload=function(){
+ const tempCanvas=document.createElement('canvas'),w=rawImg.naturalWidth,h=rawImg.naturalHeight;
+ tempCanvas.width=w;tempCanvas.height=h;const tCtx=tempCanvas.getContext('2d');tCtx.drawImage(rawImg,0,0);
+ const imgData=tCtx.getImageData(0,0,w,h),data=imgData.data,visited=new Uint8Array(w*h),stack=[0,w-1,(h-1)*w,h*w-1];
+ function isBgColor(idx){const r=data[idx],g=data[idx+1],b=data[idx+2];return (r<28&&g<28&&b<28)||(r>225&&g>225&&b>225)}
+ while(stack.length){const pos=stack.pop();if(pos<0||pos>=w*h||visited[pos])continue;visited[pos]=1;const idx=pos*4;
+  if(isBgColor(idx)){data[idx+3]=0;const x=pos%w,y=Math.floor(pos/w);if(x>0)stack.push(pos-1);if(x<w-1)stack.push(pos+1);if(y>0)stack.push(pos-w);if(y<h-1)stack.push(pos+w)}
+ }
+ tCtx.putImageData(imgData,0,0);cleanPlayerSprite=tempCanvas;
+};
+const audioCtx=new(window.AudioContext||window.webkitAudioContext)();
+function playBeep(freq,duration,type='square'){
+ if(audioCtx.state==='suspended')audioCtx.resume();const osc=audioCtx.createOscillator(),gain=audioCtx.createGain();
+ osc.type=type;osc.frequency.setValueAtTime(freq,audioCtx.currentTime);gain.gain.setValueAtTime(.08,audioCtx.currentTime);
+ gain.gain.exponentialRampToValueAtTime(.001,audioCtx.currentTime+duration);osc.connect(gain);gain.connect(audioCtx.destination);osc.start();osc.stop(audioCtx.currentTime+duration)
+}
+const player={x:145,width:86,height:118,y:GROUND_Y-118,dy:0,jumpForce:-16,gravity:.72,grounded:true,
+ jump(){if(this.grounded){this.dy=this.jumpForce;this.grounded=false;playBeep(520,.12)}},
+ update(){this.dy+=this.gravity;this.y+=this.dy;if(this.y+this.height>=GROUND_Y){this.y=GROUND_Y-this.height;this.dy=0;this.grounded=true}},
+ draw(){
+  const px=Math.floor(this.x),py=Math.floor(this.y),bobOffset=this.grounded&&isStarted&&!isGameOver?(Math.floor(frameCount/6)%2===0?0:-4):0;
+  ctx.fillStyle='#e4e4e4';ctx.font='18px "Press Start 2P", monospace';ctx.textAlign='center';ctx.fillText('✧ SHINE ✧',px+this.width/2,py+bobOffset-22);
+  ctx.beginPath();ctx.moveTo(px+this.width/2-7,py+bobOffset-12);ctx.lineTo(px+this.width/2+7,py+bobOffset-12);ctx.lineTo(px+this.width/2,py+bobOffset-3);ctx.closePath();ctx.fill();
+  if(this.grounded&&isStarted&&!isGameOver){ctx.fillStyle='#cfcfcf';const d=frameCount%16;ctx.fillRect(px-10-d,GROUND_Y-12,8,8);ctx.fillRect(px-26-d*1.2,GROUND_Y-8,5,5);ctx.fillRect(px+6-d*.8,GROUND_Y-6,4,4);ctx.fillStyle='#aaa';ctx.fillRect(px-42,py+78,26,2);ctx.fillRect(px-30,py+86,18,2)}
+  if(cleanPlayerSprite){ctx.save();ctx.imageSmoothingEnabled=false;ctx.drawImage(cleanPlayerSprite,px,py+bobOffset+3,this.width,this.height);ctx.restore()}
+  else{ctx.fillStyle='#e4e4e4';ctx.font='10px "Press Start 2P", monospace';ctx.fillText('LOADING...',px+this.width/2,py+this.height/2)}
+ }};
+let obstacles=[];
+function spawnObstacle(){const isDouble=Math.random()>.72&&score>150;obstacles.push({x:canvas.width+40,y:GROUND_Y-84,width:isDouble?75:44,height:84,isDouble})}
+function drawCactus(x,y){ctx.fillStyle='#dcdcdc';ctx.fillRect(x+15,y,14,84);ctx.fillRect(x+18,y-4,8,4);ctx.fillRect(x,y+22,10,26);ctx.fillRect(x+3,y+18,5,4);ctx.fillRect(x+4,y+42,12,10);ctx.fillRect(x+34,y+16,10,28);ctx.fillRect(x+36,y+12,5,4);ctx.fillRect(x+28,y+38,12,10)}
+let clouds=[{x:80,y:165,speed:.8},{x:350,y:105,speed:.6},{x:860,y:145,speed:.9}];
+function drawCloud(x,y){ctx.strokeStyle='#cfcfcf';ctx.lineWidth=2.5;ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x+84,y);ctx.lineTo(x+84,y-10);ctx.lineTo(x+72,y-10);ctx.lineTo(x+72,y-20);ctx.lineTo(x+56,y-20);ctx.lineTo(x+56,y-28);ctx.lineTo(x+34,y-28);ctx.lineTo(x+34,y-20);ctx.lineTo(x+18,y-20);ctx.lineTo(x+18,y-10);ctx.lineTo(x,y-10);ctx.closePath();ctx.stroke()}
+let groundDots=[];for(let i=0;i<45;i++)groundDots.push({x:Math.random()*canvas.width,y:GROUND_Y+8+Math.random()*24,w:Math.random()>.5?6:3});
+function drawGround(){ctx.strokeStyle='#e0e0e0';ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(0,GROUND_Y);ctx.lineTo(canvas.width,GROUND_Y);ctx.stroke();ctx.fillStyle='#a0a0a0';groundDots.forEach(dot=>{if(isStarted&&!isGameOver){dot.x-=gameSpeed;if(dot.x<0)dot.x=canvas.width}ctx.fillRect(Math.floor(dot.x),Math.floor(dot.y),dot.w,3)})}
+function drawScore(){ctx.fillStyle='#e4e4e4';ctx.font='22px "Press Start 2P", monospace';ctx.textAlign='right';ctx.fillText(`HI ${String(Math.floor(highScore)).padStart(5,'0')}  ${String(Math.floor(score)).padStart(5,'0')}`,canvas.width-40,56)}
+function resetGame(){obstacles=[];score=0;gameSpeed=6.5;isGameOver=false;isStarted=true;player.y=GROUND_Y-player.height;player.dy=0;player.grounded=true}
+let nextSpawnTimer=90;
+function update(){
+ ctx.clearRect(0,0,canvas.width,canvas.height);
+ clouds.forEach(c=>{if(isStarted&&!isGameOver){c.x-=c.speed;if(c.x< -100)c.x=canvas.width+50}drawCloud(Math.floor(c.x),Math.floor(c.y))});
+ drawGround();drawScore();
+ if(isStarted&&!isGameOver){
+  frameCount++;score+=.15;gameSpeed+=.0012;
+  if(Math.floor(score)>0&&Math.floor(score)%100===0&&Math.floor(score-.15)%100!==0)playBeep(880,.15);
+  nextSpawnTimer--;if(nextSpawnTimer<=0){spawnObstacle();nextSpawnTimer=Math.floor(Math.random()*55)+Math.max(48,95-gameSpeed*3)}
+  player.update();
+  for(let i=obstacles.length-1;i>=0;i--){const obs=obstacles[i];obs.x-=gameSpeed;
+   if(player.x+18<obs.x+obs.width-8&&player.x+player.width-14>obs.x+8&&player.y+18<obs.y+obs.height&&player.y+player.height-6>obs.y+10){
+    isGameOver=true;playBeep(150,.35,'sawtooth');if(score>highScore){highScore=Math.floor(score);localStorage.setItem('shineHighScore',highScore)}
+   }
+   if(obs.x+obs.width< -50)obstacles.splice(i,1);
+  }
+ }
+ obstacles.forEach(obs=>{drawCactus(Math.floor(obs.x),Math.floor(obs.y));if(obs.isDouble)drawCactus(Math.floor(obs.x+34),Math.floor(obs.y))});
+ player.draw();ctx.textAlign='center';
+ if(!isStarted){ctx.fillStyle='#e4e4e4';ctx.font='18px "Press Start 2P", monospace';ctx.fillText('TEKAN SPASI / TAP LAYAR UNTUK MULAI',canvas.width/2,230)}
+ else if(isGameOver){ctx.fillStyle='#e4e4e4';ctx.font='26px "Press Start 2P", monospace';ctx.fillText('G A M E   O V E R',canvas.width/2,210);ctx.font='16px "Press Start 2P", monospace';ctx.fillStyle='#aaa';ctx.fillText('TAP / SPASI UNTUK MAIN LAGI',canvas.width/2,250)}
+ requestAnimationFrame(update)
+}
+function handleAction(e){if(e.type==='keydown'&&e.code!=='Space'&&e.code!=='ArrowUp')return;if(e.type==='keydown')e.preventDefault();if(!isStarted||isGameOver)resetGame();else player.jump()}
+window.addEventListener('keydown',handleAction);
+canvas.addEventListener('touchstart',e=>{e.preventDefault();handleAction(e)},{passive:false});
+canvas.addEventListener('mousedown',handleAction);
+update();
+</script>
+</body>
+</html>
